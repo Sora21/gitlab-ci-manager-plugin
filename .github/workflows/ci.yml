@@ -27,7 +27,7 @@ jobs:
           validate-wrappers: false
 
       - name: Run tests and build plugin
-        run: gradle test buildPlugin --no-daemon
+        run: gradle test buildPlugin -PskipVersionBump=true --no-daemon
 
       - name: Upload plugin ZIP artifact
         uses: actions/upload-artifact@v4

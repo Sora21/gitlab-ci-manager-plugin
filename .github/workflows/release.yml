@@ -35,7 +35,11 @@ jobs:
           validate-wrappers: false
 
       - name: Run tests and build plugin
-        run: gradle test buildPlugin --no-daemon
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          gradle test buildPlugin -PpluginVersion="$VERSION" -PskipVersionBump=true --no-daemon
 
       - name: Publish GitHub Release with plugin ZIP
         env:
