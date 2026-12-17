@@ -1,0 +1,22 @@
+# Gradle & Kotlin caches / build outputs
+.gradle/
+.kotlin/
+build/
+out/
+
+# IntelliJ Platform Gradle Plugin local artifacts & sandbox
+.intellijPlatform/
+
+# JetBrains IDE project files
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# Crash / profiler logs
+*.hprof
+hs_err_pid*.log
+replay_pid*.log
+
+# macOS
+.DS_Store

@@ -1,0 +1,34 @@
+<idea-plugin>
+    <id>com.local.gitlabci.manager</id>
+    <name>GitLab CI Manager</name>
+    <vendor>Local Dev</vendor>
+    <description><![CDATA[
+        View and manage GitLab CI/CD pipelines directly inside IntelliJ IDEA 2025:
+        <ul>
+            <li>Sign in once with a global GitLab account (or multiple instances) and automatically recognize any project with <code>.git</code> remotes</li>
+            <li>List recent pipelines with status, branch, commit SHA, duration, and author</li>
+            <li>Run new pipelines (pre-filled with your active Git branch) with optional CI/CD variables</li>
+            <li>Retry or cancel pipelines and individual jobs, and play manual jobs</li>
+            <li>View job logs in an embedded monospace console</li>
+            <li>Self-hosted support with optional custom/insecure SSL trust and HTTP proxy</li>
+            <li>Secure Personal Access Token storage via IntelliJ PasswordSafe</li>
+        </ul>
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <toolWindow id="GitLab CI"
+                    anchor="bottom"
+                    icon="AllIcons.Actions.Execute"
+                    factoryClass="com.local.gitlabci.ui.GitLabToolWindowFactory"/>
+
+        <projectConfigurable parentId="tools"
+                             instance="com.local.gitlabci.settings.GitLabSettingsConfigurable"
+                             id="com.local.gitlabci.settings"
+                             displayName="GitLab CI Manager"/>
+
+        <notificationGroup id="GitLab CI Notifications"
+                           displayType="BALLOON"/>
+    </extensions>
+</idea-plugin>
