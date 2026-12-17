@@ -16,7 +16,7 @@ Works similarly to the GitLab VS Code extension: **sign in once** with your GitL
 
 ## Build the Installable Plugin ZIP
 ```bash
-# If you have Gradle 8.10+ installed:
+# If you have Gradle 9.0+ installed:
 gradle buildPlugin
 
 # Or generate the Gradle wrapper first:
