@@ -8,12 +8,14 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.*
 import com.intellij.openapi.project.Project
 import com.intellij.util.messages.Topic
+import com.local.gitlabci.model.GitProviderType
 import com.local.gitlabci.settings.GitLabSettingsState
 import java.net.URI
 import java.util.UUID
 
 data class GitLabAccount(
     var id: String = UUID.randomUUID().toString(),
+    var provider: GitProviderType = GitProviderType.GITLAB,
     var instanceUrl: String = "https://gitlab.com",
     var username: String = "",
     var displayName: String = "",
@@ -35,7 +37,8 @@ data class GitLabAccount(
 
     fun label(): String {
         val host = host() ?: normalizedUrl()
-        return if (username.isNotBlank()) "@$username ($host)" else host
+        val userPart = if (username.isNotBlank()) "@$username" else host
+        return if (username.isNotBlank()) "$userPart ($host)" else host
     }
 
     companion object {

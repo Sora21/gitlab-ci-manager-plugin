@@ -1,6 +1,7 @@
 package com.local.gitlabci.git
 
 import com.local.gitlabci.auth.GitLabAccount
+import com.local.gitlabci.model.GitProviderType
 import com.local.gitlabci.settings.GitLabSettingsState
 import org.junit.Assert.*
 import org.junit.Test
@@ -61,6 +62,7 @@ class GitLabProjectResolverTest {
 
         assertTrue(result is ResolutionResult.NeedsLogin)
         val needsLogin = result as ResolutionResult.NeedsLogin
+        assertEquals(GitProviderType.GITLAB, needsLogin.suggestedProvider)
         assertEquals("https://gitlab.corp.local", needsLogin.suggestedInstanceUrl)
         assertEquals("platform/internal-api", needsLogin.detectedProjectPath)
     }
@@ -77,6 +79,7 @@ class GitLabProjectResolverTest {
 
         assertTrue(result is ResolutionResult.NoAccountConfigured)
         val noAccount = result as ResolutionResult.NoAccountConfigured
+        assertEquals(GitProviderType.GITLAB, noAccount.suggestedProvider)
         assertEquals("https://gitlab.example.org", noAccount.suggestedInstanceUrl)
         assertEquals("frontend/web", noAccount.detectedProjectPath)
     }
@@ -99,5 +102,45 @@ class GitLabProjectResolverTest {
         val connected = result as ResolutionResult.Connected
         assertEquals("org/repo-b", connected.active.projectIdOrPath)
         assertEquals(2, connected.allRepoCandidates.size)
+    }
+
+    @Test
+    fun `infers github provider when github remote has no account`() {
+        val ghRepo = fakeRepo("actions-demo", "git@github.com:octocat/hello-world.git")
+
+        val result = GitLabProjectResolver.resolve(
+            detectedRepos = listOf(ghRepo),
+            accounts = emptyList(),
+            settings = GitLabSettingsState.State()
+        )
+
+        assertTrue(result is ResolutionResult.NoAccountConfigured)
+        val noAccount = result as ResolutionResult.NoAccountConfigured
+        assertEquals(GitProviderType.GITHUB, noAccount.suggestedProvider)
+        assertEquals("https://github.com", noAccount.suggestedInstanceUrl)
+        assertEquals("octocat/hello-world", noAccount.detectedProjectPath)
+    }
+
+    @Test
+    fun `matches github remote to saved github account`() {
+        val ghAccount = GitLabAccount(
+            id = "gh-1",
+            provider = GitProviderType.GITHUB,
+            instanceUrl = "https://github.com",
+            username = "octocat"
+        )
+        val ghRepo = fakeRepo("actions-demo", "https://github.com/octocat/hello-world.git", branch = "main")
+
+        val result = GitLabProjectResolver.resolve(
+            detectedRepos = listOf(ghRepo),
+            accounts = listOf(ghAccount),
+            settings = GitLabSettingsState.State(),
+            hasToken = { true }
+        )
+
+        assertTrue(result is ResolutionResult.Connected)
+        val connected = result as ResolutionResult.Connected
+        assertEquals(GitProviderType.GITHUB, connected.active.account.provider)
+        assertEquals("octocat/hello-world", connected.active.projectIdOrPath)
     }
 }

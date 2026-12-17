@@ -6,33 +6,48 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.ui.components.ActionLink
 import com.intellij.ui.components.JBCheckBox
+import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBPasswordField
 import com.intellij.ui.components.JBTextField
 import com.intellij.util.ui.FormBuilder
-import com.local.gitlabci.api.GitLabApiClient
+import com.local.gitlabci.api.CiProviderClient
 import com.local.gitlabci.api.GitLabConnectionConfig
 import com.local.gitlabci.auth.GitLabAccount
 import com.local.gitlabci.auth.GitLabAccountManager
 import com.local.gitlabci.model.GitLabUser
+import com.local.gitlabci.model.GitProviderType
 import java.awt.Dimension
 import javax.net.ssl.SSLHandshakeException
+import javax.swing.JComboBox
 import javax.swing.JComponent
 
 class GitLabAccountDialog(
     private val project: Project?,
     private val existingAccount: GitLabAccount? = null,
-    suggestedInstanceUrl: String? = null
+    suggestedInstanceUrl: String? = null,
+    suggestedProvider: GitProviderType? = null
 ) : DialogWrapper(project) {
 
     private val accountManager = GitLabAccountManager.getInstance()
-    private val apiClient = GitLabApiClient()
+    private val apiClient = CiProviderClient()
+
+    private val initialProvider = existingAccount?.provider
+        ?: suggestedProvider
+        ?: GitProviderType.inferFromHost(suggestedInstanceUrl)
+
+    private val providerCombo = JComboBox(GitProviderType.entries.toTypedArray()).apply {
+        selectedItem = initialProvider
+    }
 
     private val urlField = JBTextField(
-        existingAccount?.instanceUrl ?: suggestedInstanceUrl ?: "https://gitlab.com"
+        existingAccount?.instanceUrl
+            ?: suggestedInstanceUrl
+            ?: if (initialProvider == GitProviderType.GITHUB) "https://github.com" else "https://gitlab.com"
     ).apply {
         preferredSize = Dimension(380, preferredSize.height)
     }
 
+    private val tokenLabel = JBLabel()
     private val tokenField = JBPasswordField().apply {
         if (existingAccount != null) {
             text = accountManager.getToken(existingAccount.id)
@@ -45,9 +60,16 @@ class GitLabAccountDialog(
         existingAccount?.trustSelfSignedSsl ?: false
     )
 
-    private val createTokenLink = ActionLink("Generate Personal Access Token on GitLab...") {
-        val base = GitLabAccount.normalizeInstanceUrl(urlField.text).ifBlank { "https://gitlab.com" }
-        val tokenUrl = "$base/-/user_settings/personal_access_tokens?name=IntelliJ+GitLab+CI+Manager&scopes=api"
+    private val createTokenLink = ActionLink("Generate Personal Access Token...") {
+        val provider = selectedProvider()
+        val defaultBase = if (provider == GitProviderType.GITHUB) "https://github.com" else "https://gitlab.com"
+        val base = GitLabAccount.normalizeInstanceUrl(urlField.text).ifBlank { defaultBase }
+        val tokenUrl = when (provider) {
+            GitProviderType.GITLAB ->
+                "$base/-/user_settings/personal_access_tokens?name=IntelliJ+GitLab+CI+Manager&scopes=api"
+            GitProviderType.GITHUB ->
+                "$base/settings/tokens/new?description=IntelliJ+GitLab+CI+Manager&scopes=repo,workflow"
+        }
         BrowserUtil.browse(tokenUrl)
     }
 
@@ -55,27 +77,59 @@ class GitLabAccountDialog(
         private set
 
     init {
-        title = if (existingAccount == null) "Sign In to GitLab" else "Edit GitLab Account"
+        title = if (existingAccount == null) "Sign In to GitLab / GitHub" else "Edit Account"
         setOKButtonText(if (existingAccount == null) "Sign In" else "Save")
+        providerCombo.addActionListener { onProviderChanged() }
+        updateProviderHints()
         init()
+    }
+
+    private fun selectedProvider(): GitProviderType {
+        return (providerCombo.selectedItem as? GitProviderType) ?: GitProviderType.GITLAB
+    }
+
+    private fun onProviderChanged() {
+        val provider = selectedProvider()
+        val currentUrl = urlField.text.trim().trimEnd('/')
+        if (provider == GitProviderType.GITHUB && (currentUrl.isBlank() || currentUrl == "https://gitlab.com")) {
+            urlField.text = "https://github.com"
+        } else if (provider == GitProviderType.GITLAB && (currentUrl.isBlank() || currentUrl == "https://github.com")) {
+            urlField.text = "https://gitlab.com"
+        }
+        updateProviderHints()
+    }
+
+    private fun updateProviderHints() {
+        when (selectedProvider()) {
+            GitProviderType.GITLAB -> {
+                tokenLabel.text = "Personal Access Token (api scope):"
+                createTokenLink.text = "Generate Personal Access Token on GitLab..."
+            }
+            GitProviderType.GITHUB -> {
+                tokenLabel.text = "Personal Access Token (repo + workflow):"
+                createTokenLink.text = "Generate Personal Access Token on GitHub..."
+            }
+        }
     }
 
     override fun createCenterPanel(): JComponent {
         return FormBuilder.createFormBuilder()
-            .addLabeledComponent("GitLab Instance URL:", urlField, 1, false)
-            .addLabeledComponent("Personal Access Token (api scope):", tokenField, 1, false)
+            .addLabeledComponent("Provider:", providerCombo, 1, false)
+            .addLabeledComponent("Instance URL:", urlField, 1, false)
+            .addLabeledComponent(tokenLabel, tokenField, 1, false)
             .addComponentToRightColumn(createTokenLink, 1)
             .addComponent(trustSslCheckBox, 4)
             .panel
     }
 
     override fun doOKAction() {
+        val provider = selectedProvider()
         val rawUrl = urlField.text.trim()
         val normalizedUrl = GitLabAccount.normalizeInstanceUrl(rawUrl)
         val token = String(tokenField.password).trim()
 
         if (normalizedUrl.isBlank()) {
-            setErrorText("GitLab Instance URL cannot be empty.", urlField)
+            setErrorText("Instance URL cannot be empty.", urlField)
             return
         }
         if (token.isBlank()) {
@@ -90,7 +144,8 @@ class GitLabAccountDialog(
             token = token,
             trustSelfSignedSsl = trustSslCheckBox.isSelected,
             proxyHost = proxyHost,
-            proxyPort = proxyPort
+            proxyPort = proxyPort,
+            provider = provider
         )
 
         var verifiedUser: GitLabUser? = null
@@ -104,7 +159,7 @@ class GitLabAccountDialog(
                     verificationError = t
                 }
             },
-            "Verifying GitLab Credentials...",
+            "Verifying ${provider.displayName} Credentials...",
             true,
             project
         )
@@ -126,6 +181,7 @@ class GitLabAccountDialog(
 
         val user = verifiedUser
         val account = (existingAccount?.copy() ?: GitLabAccount()).apply {
+            this.provider = provider
             instanceUrl = normalizedUrl
             username = user?.username.orEmpty()
             displayName = user?.name.orEmpty()

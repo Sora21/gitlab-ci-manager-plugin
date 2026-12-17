@@ -1,7 +1,10 @@
 # Gradle & Kotlin caches / build outputs
 .gradle/
 .kotlin/
-build/
+build/*
+!build/distributions/
+build/distributions/*
+!build/distributions/*.zip
 out/
 
 # IntelliJ Platform Gradle Plugin local artifacts & sandbox

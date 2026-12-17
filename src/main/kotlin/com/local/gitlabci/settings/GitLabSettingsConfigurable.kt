@@ -27,7 +27,7 @@ class GitLabSettingsConfigurable(private val project: Project) : Configurable {
     private var accountsSnapshot: List<GitLabAccount> = emptyList()
 
     private val accountsModel = object : DefaultTableModel(
-        arrayOf("Username", "Instance URL", "Self-Signed SSL"), 0
+        arrayOf("Provider", "Username", "Instance URL", "Self-Signed SSL"), 0
     ) {
         override fun isCellEditable(row: Int, column: Int) = false
     }
@@ -40,9 +40,9 @@ class GitLabSettingsConfigurable(private val project: Project) : Configurable {
     private val proxyPortField = JBTextField()
     private val limitField = JBTextField()
 
-    private val autoDetectCheckBox = JBCheckBox("Automatically detect GitLab project from .git remotes")
+    private val autoDetectCheckBox = JBCheckBox("Automatically detect GitLab / GitHub repository from .git remotes")
     private val detectedStatusLabel = JBLabel()
-    private val manualOverrideCheckBox = JBCheckBox("Override GitLab project manually for this workspace")
+    private val manualOverrideCheckBox = JBCheckBox("Override repository manually for this workspace")
     private val manualAccountCombo = JComboBox<AccountOption>()
     private val manualProjectField = JBTextField()
 
@@ -110,7 +110,7 @@ class GitLabSettingsConfigurable(private val project: Project) : Configurable {
         reset()
 
         val form = FormBuilder.createFormBuilder()
-            .addComponent(JBLabel("<html><b>Global GitLab Accounts</b> (signed in once across all projects)</html>"), 1)
+            .addComponent(JBLabel("<html><b>Global GitLab &amp; GitHub Accounts</b> (signed in once across all projects)</html>"), 1)
             .addComponent(accountsPanel, 4)
             .addSeparator(8)
             .addComponent(JBLabel("<html><b>Global Network &amp; Display</b></html>"), 4)
@@ -149,6 +149,7 @@ class GitLabSettingsConfigurable(private val project: Project) : Configurable {
         accountsSnapshot.forEach { acc ->
             accountsModel.addRow(
                 arrayOf(
+                    acc.provider.displayName,
                     acc.username.ifBlank { "(unknown)" },
                     acc.normalizedUrl(),
                     if (acc.trustSelfSignedSsl) "Yes" else "No"

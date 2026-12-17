@@ -3,7 +3,6 @@ package com.local.gitlabci.api
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.local.gitlabci.auth.GitLabAccount
-import com.local.gitlabci.auth.GitLabAccountManager
 import com.local.gitlabci.model.CiVariable
 import com.local.gitlabci.model.CreatePipelineRequest
 import com.local.gitlabci.model.GitLabProject
@@ -11,85 +10,16 @@ import com.local.gitlabci.model.GitLabUser
 import com.local.gitlabci.model.Job
 import com.local.gitlabci.model.Pipeline
 import java.io.IOException
-import java.net.InetSocketAddress
-import java.net.ProxySelector
 import java.net.URI
 import java.net.URLEncoder
-import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
 import java.time.Duration
-import java.util.concurrent.ConcurrentHashMap
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
-
-data class GitLabConnectionConfig(
-    val baseUrl: String,
-    val token: String,
-    val trustSelfSignedSsl: Boolean = false,
-    val proxyHost: String = "",
-    val proxyPort: Int = 0
-) {
-    companion object {
-        fun fromAccount(account: GitLabAccount, accountManager: GitLabAccountManager): GitLabConnectionConfig {
-            val s = accountManager.state
-            return GitLabConnectionConfig(
-                baseUrl = account.normalizedUrl(),
-                token = accountManager.getToken(account.id),
-                trustSelfSignedSsl = account.trustSelfSignedSsl,
-                proxyHost = s.proxyHost,
-                proxyPort = s.proxyPort
-            )
-        }
-    }
-}
 
 class GitLabApiClient {
 
-    private data class ClientCacheKey(
-        val trustSelfSignedSsl: Boolean,
-        val proxyHost: String,
-        val proxyPort: Int
-    )
-
     private val gson = Gson()
-    private val clients = ConcurrentHashMap<ClientCacheKey, HttpClient>()
-
-    private fun getClient(config: GitLabConnectionConfig): HttpClient {
-        val key = ClientCacheKey(
-            trustSelfSignedSsl = config.trustSelfSignedSsl,
-            proxyHost = config.proxyHost.trim(),
-            proxyPort = config.proxyPort
-        )
-        return clients.computeIfAbsent(key) { buildClient(it) }
-    }
-
-    private fun buildClient(key: ClientCacheKey): HttpClient {
-        val builder = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(15))
-            .followRedirects(HttpClient.Redirect.NORMAL)
-
-        if (key.trustSelfSignedSsl) {
-            val trustAll = arrayOf<TrustManager>(object : X509TrustManager {
-                override fun checkClientTrusted(chain: Array<X509Certificate>?, authType: String?) {}
-                override fun checkServerTrusted(chain: Array<X509Certificate>?, authType: String?) {}
-                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-            })
-            val sslContext = SSLContext.getInstance("TLS")
-            sslContext.init(null, trustAll, SecureRandom())
-            builder.sslContext(sslContext)
-        }
-
-        if (key.proxyHost.isNotBlank() && key.proxyPort > 0) {
-            builder.proxy(ProxySelector.of(InetSocketAddress(key.proxyHost, key.proxyPort)))
-        }
-
-        return builder.build()
-    }
 
     private fun normalizedBaseUrl(config: GitLabConnectionConfig): String {
         val base = GitLabAccount.normalizeInstanceUrl(config.baseUrl)
@@ -116,7 +46,7 @@ class GitLabApiClient {
     }
 
     private fun send(config: GitLabConnectionConfig, request: HttpRequest): HttpResponse<String> {
-        val response = getClient(config).send(request, HttpResponse.BodyHandlers.ofString())
+        val response = CiHttpClientFactory.getClient(config).send(request, HttpResponse.BodyHandlers.ofString())
         if (response.statusCode() !in 200..299) {
             throw IOException("GitLab API HTTP ${response.statusCode()}: ${response.body()}")
         }
@@ -162,6 +92,12 @@ class GitLabApiClient {
         val body = send(config, req).body()
         val type = object : TypeToken<List<Job>>() {}.type
         return gson.fromJson(body, type) ?: emptyList()
+    }
+
+    fun getJob(config: GitLabConnectionConfig, projectIdOrPath: String, jobId: Long): Job {
+        val (base, encoded) = baseUrlAndProject(config, projectIdOrPath)
+        val req = newRequest(config, "$base/api/v4/projects/$encoded/jobs/$jobId").GET().build()
+        return gson.fromJson(send(config, req).body(), Job::class.java)
     }
 
     fun getJobTrace(config: GitLabConnectionConfig, projectIdOrPath: String, jobId: Long): String {

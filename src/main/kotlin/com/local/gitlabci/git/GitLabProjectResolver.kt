@@ -3,6 +3,7 @@ package com.local.gitlabci.git
 import com.intellij.openapi.project.Project
 import com.local.gitlabci.auth.GitLabAccount
 import com.local.gitlabci.auth.GitLabAccountManager
+import com.local.gitlabci.model.GitProviderType
 import com.local.gitlabci.settings.GitLabSettingsState
 import java.nio.file.Path
 
@@ -32,6 +33,7 @@ sealed interface ResolutionResult {
     ) : ResolutionResult
 
     data class NeedsLogin(
+        val suggestedProvider: GitProviderType,
         val suggestedInstanceUrl: String,
         val detectedProjectPath: String,
         val repo: DetectedGitRepo,
@@ -40,6 +42,7 @@ sealed interface ResolutionResult {
     ) : ResolutionResult
 
     data class NoAccountConfigured(
+        val suggestedProvider: GitProviderType,
         val suggestedInstanceUrl: String?,
         val detectedProjectPath: String?,
         val detectedRepos: List<DetectedGitRepo>
@@ -107,6 +110,7 @@ object GitLabProjectResolver {
 
             if (!hasToken(selectedAccount.id)) {
                 return ResolutionResult.NeedsLogin(
+                    suggestedProvider = selectedAccount.provider,
                     suggestedInstanceUrl = selectedAccount.normalizedUrl(),
                     detectedProjectPath = selectedMatch.projectPathFor(selectedAccount),
                     repo = selectedMatch.repo,
@@ -149,7 +153,7 @@ object GitLabProjectResolver {
 
         if (detectedRepos.isEmpty()) {
             return if (accounts.isEmpty()) {
-                ResolutionResult.NoAccountConfigured(null, null, emptyList())
+                ResolutionResult.NoAccountConfigured(GitProviderType.GITLAB, null, null, emptyList())
             } else {
                 ResolutionResult.NoGitRepoFound(accounts.size)
             }
@@ -157,8 +161,10 @@ object GitLabProjectResolver {
 
         val firstRemotePair = pickBestUnmatchedRemote(detectedRepos)
         if (accounts.isEmpty()) {
+            val suggestedUrl = firstRemotePair?.second?.parsed?.suggestedInstanceUrl()
             return ResolutionResult.NoAccountConfigured(
-                suggestedInstanceUrl = firstRemotePair?.second?.parsed?.suggestedInstanceUrl(),
+                suggestedProvider = GitProviderType.inferFromHost(suggestedUrl),
+                suggestedInstanceUrl = suggestedUrl,
                 detectedProjectPath = firstRemotePair?.second?.parsed?.pathWithNamespace,
                 detectedRepos = detectedRepos
             )
@@ -169,8 +175,10 @@ object GitLabProjectResolver {
         }
 
         val (repo, remote) = firstRemotePair
+        val suggestedUrl = remote.parsed.suggestedInstanceUrl()
         return ResolutionResult.NeedsLogin(
-            suggestedInstanceUrl = remote.parsed.suggestedInstanceUrl(),
+            suggestedProvider = GitProviderType.inferFromHost(remote.parsed.host),
+            suggestedInstanceUrl = suggestedUrl,
             detectedProjectPath = remote.parsed.pathWithNamespace,
             repo = repo,
             remote = remote,
@@ -246,7 +254,8 @@ object GitLabProjectResolver {
         val allPairs = detectedRepos.flatMap { repo -> repo.remotes.map { remote -> repo to remote } }
         if (allPairs.isEmpty()) return null
         return allPairs.firstOrNull { (_, remote) ->
-            remote.parsed.host.contains("gitlab", ignoreCase = true)
+            val h = remote.parsed.host
+            h.contains("gitlab", ignoreCase = true) || h.contains("github", ignoreCase = true)
         } ?: allPairs.first()
     }
 }
